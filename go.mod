@@ -1,4 +1,4 @@
-module github.com/boldsoftware/shoulder
+module github.com/jeffjose/shoulder
 
 go 1.27.1
 
