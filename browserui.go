@@ -29,6 +29,7 @@ type choice struct {
 	tabs       string // active, new, all
 	profile    string // Chrome: the profile's dir, or "" for the one used last
 	standalone bool   // Chrome: a standalone one, started if need be, not the person's
+	tabURL     string // with tabs=active: the tab showing this URL, when the active one is not clear
 }
 
 var kinds = []struct{ key, name, label string }{
@@ -220,6 +221,9 @@ func browserKey(c *ctl, cfg *config, ch *choice, k byte) (handled bool, note str
 // out.
 func connectBrowser(cfg *config, c *ctl, ch choice, interactive bool) (bool, error) {
 	q := url.Values{"browser": {ch.kind}, "tabs": {ch.tabs}}
+	if ch.tabURL != "" {
+		q.Set("url", ch.tabURL)
+	}
 	if ch.profile != "" {
 		q.Set("profile", ch.profile)
 	}

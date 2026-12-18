@@ -38,6 +38,7 @@ Safari, or start with:
 shoulder browser            # your Chrome: the tab you're on
 shoulder browser -tabs new  # a new tab, just for the agent
 shoulder browser -tabs all  # every tab of the profile, and new ones
+shoulder browser -y -tab https://example.com/  # the tab showing this URL (for tools that know which tab you're on)
 shoulder browser -profile Work  # a Chrome profile other than the one you used last
 shoulder browser -standalone  # a standalone Chrome: no setup
 shoulder browser safari     # Safari (macOS)

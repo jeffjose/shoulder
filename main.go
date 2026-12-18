@@ -101,6 +101,7 @@ flags:
 	ch := choice{tabs: "active"}
 	var tabs *string
 	var profile *string
+	var tabURL *string
 	var standalone *bool
 	if browserCmd {
 		fs = flag.NewFlagSet("shoulder browser", flag.ExitOnError)
@@ -122,6 +123,7 @@ flags:
 		}
 		tabs = fs.String("tabs", "current", "which tabs to share: current (the tab you're on), new (a new tab), all (every tab of the profile, and new ones)")
 		standalone = fs.Bool("standalone", false, "Chrome: start a standalone Chrome (its own profile, kept for next time) instead of sharing yours; no remote debugging to allow")
+		tabURL = fs.String("tab", "", "with -tabs current: the URL of the tab you mean, for when Chrome has several windows (for tools that know which tab you are on)")
 		profile = fs.String("profile", "", "Chrome: the profile to share, by name as Chrome shows it (\"Work\") or dir (\"Profile 1\") (default: the one you used last)")
 	}
 	transport := fs.String("t", "unix", "how agents connect: unix, localhost, lan (all interfaces), tailscale, tailcat")
@@ -139,6 +141,7 @@ flags:
 			return fmt.Errorf("shoulder browser shares chrome or safari, not %q", strings.Join(fs.Args(), " "))
 		}
 		ch.tabs = map[string]string{"current": "active", "active": "active", "new": "new", "all": "all"}[*tabs]
+		ch.tabURL = *tabURL
 		if ch.tabs == "" {
 			return fmt.Errorf("-tabs is current, new or all, not %q", *tabs)
 		}

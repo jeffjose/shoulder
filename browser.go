@@ -1094,6 +1094,26 @@ func (s *server) startBrowser(ctx context.Context, q url.Values) (browserStart, 
 				_, err = p.open(ctx, "about:blank", false)
 				break
 			}
+			if want := q.Get("url"); err == nil && want != "" {
+				// The caller (a browser extension, say) knows which
+				// tab the person is on: the one showing this URL,
+				// preferring a window's selected tab.
+				var match, activeMatch []candidate
+				for _, c := range cands {
+					if c.URL == want {
+						match = append(match, c)
+						if c.Active {
+							activeMatch = append(activeMatch, c)
+						}
+					}
+				}
+				if len(activeMatch) > 0 {
+					match = activeMatch
+				}
+				if len(match) > 0 {
+					active = match[:1]
+				}
+			}
 			if err == nil && len(active) != 1 {
 				return keep(browserStart{Choose: cands})
 			}
