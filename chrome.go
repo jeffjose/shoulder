@@ -434,7 +434,8 @@ type chromeBrowser struct {
 
 type chromeTab struct {
 	id       string
-	page     target.ID // page target, whose id is also its main frame's
+	page     target.ID   // page target
+	frame    cdp.FrameID // its main frame: usually the page's id, but not after Chrome swaps in a prerendered page; "" until known
 	ctx      context.Context
 	cancel   context.CancelFunc // detaches (WithDetachOnCancel)
 	t        *chromedp.Target
@@ -1115,15 +1116,16 @@ func (c *chromeBrowser) pageEvent(t *chromeTab, ev any) {
 		clear(t.worlds)
 	case *page.EventFrameNavigated:
 		if f := ev.Frame; f != nil && f.ParentID == "" {
+			t.frame = f.ID
 			t.url = f.URL
 			log("info", "shoulder", "navigated to "+f.URL)
 		}
 	case *page.EventFrameStartedLoading:
-		if ev.FrameID == cdp.FrameID(t.page) {
+		if ev.FrameID == t.mainFrame() {
 			t.loading = true
 		}
 	case *page.EventFrameStoppedLoading:
-		if ev.FrameID == cdp.FrameID(t.page) {
+		if ev.FrameID == t.mainFrame() {
 			t.loading = false
 		}
 	case *page.EventJavascriptDialogOpening:
@@ -1136,7 +1138,7 @@ func (c *chromeBrowser) pageEvent(t *chromeTab, ev any) {
 		if old := t.netByID[ev.RequestID]; old != nil && ev.RedirectResponse != nil {
 			old.status, old.done, old.end = int(ev.RedirectResponse.Status), true, time.Now()
 		}
-		if ev.Type == network.ResourceTypeDocument && ev.FrameID == cdp.FrameID(t.page) {
+		if ev.Type == network.ResourceTypeDocument && ev.FrameID == t.mainFrame() {
 			t.netMark, t.newPage = len(t.net), true
 		}
 		e := &netEntry{id: ev.RequestID, typ: strings.ToLower(string(ev.Type)), start: time.Now()}
@@ -1290,6 +1292,39 @@ func (c *chromeBrowser) page(ctx context.Context, id string, use pageUse) (*chro
 	return t, nil
 }
 
+// mainFrame is the tab's main frame as last seen, or the page's id, which
+// it usually is. The caller holds c.mu.
+func (t *chromeTab) mainFrame() cdp.FrameID {
+	if t.frame != "" {
+		return t.frame
+	}
+	return cdp.FrameID(t.page)
+}
+
+// frameOf asks the page for its main frame, once. A page target's id is
+// its main frame's until Chrome activates a prerendered page in the tab
+// (as a link the page prerendered, or the omnibox, can): the tab keeps
+// the target and gets the prerendered page's frame.
+func (c *chromeBrowser) frameOf(ctx context.Context, t *chromeTab) (cdp.FrameID, error) {
+	c.mu.Lock()
+	f := t.frame
+	c.mu.Unlock()
+	if f != "" {
+		return f, nil
+	}
+	r, err := cdp.Call(ctx, t.t, page.GetFrameTree, cdp.Empty{})
+	if err != nil {
+		return "", c.gone(err)
+	}
+	if r.FrameTree == nil || r.FrameTree.Frame == nil {
+		return cdp.FrameID(t.page), nil
+	}
+	c.mu.Lock()
+	t.frame = r.FrameTree.Frame.ID
+	c.mu.Unlock()
+	return r.FrameTree.Frame.ID, nil
+}
+
 // world returns shoulder's isolated world in the tab's page: the page's
 // DOM, but not its JavaScript globals.
 func (c *chromeBrowser) world(ctx context.Context, t *chromeTab) (runtime.ExecutionContextID, error) {
@@ -1299,7 +1334,11 @@ func (c *chromeBrowser) world(ctx context.Context, t *chromeTab) (runtime.Execut
 	if w != 0 {
 		return runtime.ExecutionContextID(w), nil
 	}
-	r, err := cdp.Call(ctx, t.t, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{FrameID: cdp.FrameID(t.page), WorldName: "shoulder", GrantUniveralAccess: ptrTo(false)})
+	frame, err := c.frameOf(ctx, t)
+	if err != nil {
+		return 0, err
+	}
+	r, err := cdp.Call(ctx, t.t, page.CreateIsolatedWorld, page.CreateIsolatedWorldParams{FrameID: frame, WorldName: "shoulder", GrantUniveralAccess: ptrTo(false)})
 	if err != nil {
 		return 0, c.gone(err)
 	}
